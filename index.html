@@ -86,7 +86,7 @@ function person(x,z,c,label){
  let g=new THREE.Group();let body=new THREE.Mesh(new THREE.SphereGeometry(.48,10,8),mat(c));body.scale.y=1.45;body.position.y=.9;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.25,10,8),mat(0xffd8bd));head.position.y=1.65;g.add(head);g.position.set(x,0,z);scene.add(g);
  const id='npc-'+label.normalize('NFKC').replace(/[^a-zA-Z0-9ぁ-んァ-ヶ一-龠ー]/g,'-');
  const npc={id,g,x,z,label,phase:Math.random()*6,mind:makeNpcMind(label)};
- npcs.push(npc);loadNpcState(npc);
+ npcs.push(npc);npc.ready=loadNpcState(npc);
 }
 window.GakuenNPC={list:()=>npcs.map(n=>({id:n.id,name:n.label,personality:n.mind.personality,goals:n.mind.goals,relationships:n.mind.relationships,memoryCount:n.mind.memories.length})),get:id=>{const n=npcs.find(v=>v.id===id);return n?JSON.parse(JSON.stringify({id:n.id,name:n.label,mind:n.mind})):null},saveAll:()=>Promise.all(npcs.map(saveNpcState))};
 function init(){scene=new THREE.Scene();scene.background=new THREE.Color(0x9ab7c8);scene.fog=new THREE.Fog(0x9ab7c8,95,260);camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.35));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;$('game').appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xe4f4ff,0x58604a,2));let sun=new THREE.DirectionalLight(0xffe2b5,1.3);sun.position.set(40,80,20);scene.add(sun);
@@ -148,7 +148,7 @@ $('map').onclick=()=>{running=false;$('mapview').style.display='flex'};$('closem
 $('attack').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<3.5);say(n?n.label+'に接近して牽制した。':'空を切った。対象に近づこう。')};
 $('magic').onclick=()=>{if(!running||mp<8)return;mp-=8;$('mp').textContent=mp;let d=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),m=new THREE.Mesh(new THREE.SphereGeometry(.22,10,8),new THREE.MeshBasicMaterial({color:0x6feaff}));m.position.copy(player.position).add(new THREE.Vector3(0,1.4,0)).addScaledVector(d,1);scene.add(m);shots.push({m,d,life:1.3});say('魔力を込めた光弾を放った。')};
 $('dodge').onclick=()=>{if(running)movePlayer(-Math.sin(yaw)*2.5,-Math.cos(yaw)*2.5)};
-$('talk').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<4.5);if(!n){say('近くに話せる人物はいない。');return}
+$('talk').onclick=async()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<4.5);if(!n){say('近くに話せる人物はいない。');return}await n.ready;
  const rel=n.mind.relationships.player,known=n.mind.memories.length>0;rel.trust=Math.min(100,rel.trust+2);rel.affinity=Math.min(100,rel.affinity+1);
  n.mind.needs.social=Math.min(100,n.mind.needs.social+8);
  let greeting=known?(rel.trust>=20?'また会えたね。前に話したこと、覚えているよ。':'この前も会ったね。今日はどうしたの？'):'初めまして。私は'+n.label+'。'+n.mind.personality.role+'をしているよ。';
