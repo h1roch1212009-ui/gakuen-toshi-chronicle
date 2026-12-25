@@ -22,20 +22,38 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script>
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let scene,camera,renderer,player,clock=0,yaw=0,pitch=.35,running=false,move={x:0,y:0},look=null,stick=false,center={x:0,y:0},npcs=[],shots=[],mp=50,hp=100,name='旅人',path='自由人',origin='中央市街',last=0;
+const $=id=>document.getElementById(id);let scene,camera,renderer,player,clock=0,yaw=0,pitch=.35,running=false,move={x:0,y:0},look=null,stick=false,center={x:0,y:0},npcs=[],shots=[],solids=[],mp=50,hp=100,name='旅人',path='自由人',origin='中央市街',last=0;
 function mat(c){return new THREE.MeshStandardMaterial({color:c,roughness:.85})}
 function box(x,y,z,sx,sy,sz,c){let m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(c));m.position.set(x,y,z);scene.add(m);return m}
+function solidBox(x,y,z,sx,sy,sz,c){let m=box(x,y,z,sx,sy,sz,c);solids.push({x,z,hx:sx/2,hz:sz/2});return m}
+function buildFacility(x,z,h,c){
+ const t=.8,w=9,d=9,door=3;
+ solidBox(x,h/2,z-d/2,w,h,t,c);
+ solidBox(x-w/2+t/2,h/2,z,w-t,h,t,c);
+ solidBox(x+w/2-t/2,h/2,z,w-t,h,t,c);
+ solidBox(x-door/2-(w-door)/4,h/2,z+d/2-t/2,(w-door)/2,h,t,c);
+ solidBox(x+door/2+(w-door)/4,h/2,z+d/2-t/2,(w-door)/2,h,t,c);
+ box(x,h-.25,z+d/2-t/2,door,.5,t,c);
+ box(x,h+.15,z,9,.5,9,0x4b5968);
+}
 function person(x,z,c,label){let g=new THREE.Group();let body=new THREE.Mesh(new THREE.SphereGeometry(.48,10,8),mat(c));body.scale.y=1.45;body.position.y=.9;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.25,10,8),mat(0xffd8bd));head.position.y=1.65;g.add(head);g.position.set(x,0,z);scene.add(g);npcs.push({g,x,z,label,phase:Math.random()*6})}
 function init(){scene=new THREE.Scene();scene.background=new THREE.Color(0x9ab7c8);scene.fog=new THREE.Fog(0x9ab7c8,95,260);camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.35));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;$('game').appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xe4f4ff,0x58604a,2));let sun=new THREE.DirectionalLight(0xffe2b5,1.3);sun.position.set(40,80,20);scene.add(sun);
-box(0,-.3,0,500,.5,500,0x536b50);box(0,0,-75,150,18,5,0x777f89);box(0,0,75,150,18,5,0x777f89);box(-75,0,0,5,18,150,0x777f89);box(75,0,0,5,18,150,0x777f89);
-for(let i=-2;i<=2;i++){if(i!==0){box(i*25,5,-72,13,10,5,0x777f89);box(i*25,5,72,13,10,5,0x777f89);box(-72,5,i*25,5,10,13,0x777f89);box(72,5,i*25,5,10,13,0x777f89)}}
-for(let x=-55;x<=55;x+=22)for(let z=-55;z<=55;z+=22){if(Math.abs(x)<18&&Math.abs(z)<18)continue;let h=5+Math.random()*9;box(x,h/2,z,9,h,9,[0x9a8875,0x73879a,0x8e9a83][Math.floor(Math.random()*3)])}
+box(0,-.3,0,500,.5,500,0x536b50);// 城壁は東西南北それぞれ中央に門を残して分割
+for(const a of [-1,1]){
+ solidBox(-41,9,a*75,68,18,5,0x777f89);solidBox(41,9,a*75,68,18,5,0x777f89);
+ solidBox(a*75,9,-41,5,18,68,0x777f89);solidBox(a*75,9,41,5,18,68,0x777f89);
+}
+
+for(let x=-55;x<=55;x+=22)for(let z=-55;z<=55;z+=22){if(Math.abs(x)<18&&Math.abs(z)<18)continue;let h=5+Math.random()*9;buildFacility(x,z,h,[0x9a8875,0x73879a,0x8e9a83][Math.floor(Math.random()*3)])}
 for(let i=0;i<28;i++){let a=i/28*Math.PI*2,r=120+Math.random()*65;let h=12+Math.random()*20;let m=new THREE.Mesh(new THREE.ConeGeometry(8+Math.random()*9,h,5),mat(0x526b58));m.position.set(Math.cos(a)*r,h/2,Math.sin(a)*r);scene.add(m)}
 player=new THREE.Group();let torso=new THREE.Mesh(new THREE.SphereGeometry(.5,10,8),mat(0x244b79));torso.scale.y=1.45;torso.position.y=1;player.add(torso);let head=new THREE.Mesh(new THREE.SphereGeometry(.27,10,8),mat(0xffd8bd));head.position.y=1.8;player.add(head);scene.add(player);
 person(6,-5,0x9b5c69,'ミナト');person(-8,5,0x5c8d75,'ユイ');person(24,-5,0xb08c55,'警備員');person(-25,18,0x8d77aa,'技術者');person(0,-145,0x6e91a7,'星見高原の案内人');person(145,0,0x8a9a82,'工業都市の技師');person(0,145,0xb18c5f,'蒼原村の住人');person(-145,0,0x587e5d,'古森の調査員');
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientX<innerWidth*.38&&e.clientY>innerHeight*.55)return;look={x:e.clientX,y:e.clientY,id:e.pointerId}});renderer.domElement.addEventListener('pointermove',e=>{if(look&&look.id===e.pointerId){yaw-=(e.clientX-look.x)*.004;pitch=Math.max(.08,Math.min(.8,pitch+(e.clientY-look.y)*.003));look.x=e.clientX;look.y=e.clientY}});window.addEventListener('pointerup',()=>look=null);window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});requestAnimationFrame(frame)}
 function frame(t){requestAnimationFrame(frame);if(!renderer)return;let dt=Math.min((t-last)/1000||0,.04);last=t;if(running)update(dt);renderer.render(scene,camera)}
-function update(dt){let f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),v=f.multiplyScalar(move.y).add(r.multiplyScalar(move.x));if(v.length()>1)v.normalize();player.position.addScaledVector(v,5*dt);let p=player.position;if(Math.abs(p.x)>72&&Math.abs(p.z)>10)p.x=Math.sign(p.x)*71.5;if(Math.abs(p.z)>72&&Math.abs(p.x)>10)p.z=Math.sign(p.z)*71.5;p.x=THREE.MathUtils.clamp(p.x,-220,220);p.z=THREE.MathUtils.clamp(p.z,-220,220);if(v.lengthSq()>.01)player.rotation.y=Math.atan2(v.x,v.z);let target=p.clone().add(new THREE.Vector3(0,1.3,0));camera.position.lerp(target.clone().add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch)*8,Math.sin(pitch)*8+2,Math.cos(yaw)*Math.cos(pitch)*8)),.13);camera.lookAt(target);npcs.forEach(n=>{n.phase+=dt*.6;n.g.position.x=n.x+Math.sin(n.phase)*1.2;n.g.position.z=n.z+Math.cos(n.phase*.7)});shots.forEach((s,i)=>{s.m.position.addScaledVector(s.d,dt*18);s.life-=dt;if(s.life<=0){scene.remove(s.m);shots.splice(i,1)}});clock+=dt*3.2;if(clock>=60){clock=0;let d=new Date();$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}let x=p.x,z=p.z,loc=Math.abs(x)<72&&Math.abs(z)<72?'城壁都市':z< -95?'星見高原':x>95?'鋼環工業都市':z>95?'蒼原村・農村地帯':x< -95?'古森・遺跡群':'城門外の街道';$('where').textContent=loc}
+function update(dt){let f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),v=f.multiplyScalar(move.y).add(r.multiplyScalar(move.x));if(v.length()>1)v.normalize();player.position.addScaledVector(v,5*dt);let p=player.position;
+ // 壁・施設の当たり判定。プレイヤーを障害物の外へ押し戻す
+ for(const b of solids){const dx=p.x-b.x,dz=p.z-b.z,cx=Math.max(-b.hx,Math.min(dx,b.hx)),cz=Math.max(-b.hz,Math.min(dz,b.hz));const ox=dx-cx,oz=dz-cz,dist=Math.hypot(ox,oz),r=.68;if(dist<r){if(dist>1e-5){const k=(r-dist)/dist;p.x+=ox*k;p.z+=oz*k}else{const px=b.hx-Math.abs(dx),pz=b.hz-Math.abs(dz);if(px<pz)p.x=b.x+Math.sign(dx||1)*(b.hx+r);else p.z=b.z+Math.sign(dz||1)*(b.hz+r)}}}
+ p.x=THREE.MathUtils.clamp(p.x,-220,220);p.z=THREE.MathUtils.clamp(p.z,-220,220);if(v.lengthSq()>.01)player.rotation.y=Math.atan2(v.x,v.z);let target=p.clone().add(new THREE.Vector3(0,1.3,0));camera.position.lerp(target.clone().add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch)*8,Math.sin(pitch)*8+2,Math.cos(yaw)*Math.cos(pitch)*8)),.13);camera.lookAt(target);npcs.forEach(n=>{n.phase+=dt*.6;n.g.position.x=n.x+Math.sin(n.phase)*1.2;n.g.position.z=n.z+Math.cos(n.phase*.7)});shots.forEach((s,i)=>{s.m.position.addScaledVector(s.d,dt*18);s.life-=dt;if(s.life<=0){scene.remove(s.m);shots.splice(i,1)}});clock+=dt*3.2;if(clock>=60){clock=0;let d=new Date();$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}let x=p.x,z=p.z,loc=Math.abs(x)<72&&Math.abs(z)<72?'城壁都市':z< -95?'星見高原':x>95?'鋼環工業都市':z>95?'蒼原村・農村地帯':x< -95?'古森・遺跡群':'城門外の街道';$('where').textContent=loc}
 function say(s){$('event').textContent=s}
 $('start').onclick=()=>{name=$('name').value.trim()||'旅人';path=$('path').value;origin=$('origin').value;$('pname').textContent=name;$('profile').textContent='Lv.1・'+path+'／'+origin;init();running=true;$('modal').style.display='none';say(name+'として、学園都市での生活が始まった。')};
 $('menu').onclick=()=>{running=false;$('modal').style.display='flex';$('sheet').innerHTML='<h1>システムメニュー</h1><p>主人公：'+name+'<br>方針：'+path+'<br>出身：'+origin+'</p><button class="primary" id="back">ゲームに戻る</button>'; $('back').onclick=()=>{$('modal').style.display='none';running=true}};
