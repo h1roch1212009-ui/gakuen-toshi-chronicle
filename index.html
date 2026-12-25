@@ -50,17 +50,48 @@ player=new THREE.Group();let torso=new THREE.Mesh(new THREE.SphereGeometry(.5,10
 person(6,-5,0x9b5c69,'ミナト');person(-8,5,0x5c8d75,'ユイ');person(24,-5,0xb08c55,'警備員');person(-25,18,0x8d77aa,'技術者');person(0,-145,0x6e91a7,'星見高原の案内人');person(145,0,0x8a9a82,'工業都市の技師');person(0,145,0xb18c5f,'蒼原村の住人');person(-145,0,0x587e5d,'古森の調査員');
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientX<innerWidth*.38&&e.clientY>innerHeight*.55)return;look={x:e.clientX,y:e.clientY,id:e.pointerId}});renderer.domElement.addEventListener('pointermove',e=>{if(look&&look.id===e.pointerId){yaw-=(e.clientX-look.x)*.004;pitch=Math.max(.08,Math.min(.8,pitch+(e.clientY-look.y)*.003));look.x=e.clientX;look.y=e.clientY}});window.addEventListener('pointerup',()=>look=null);window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});requestAnimationFrame(frame)}
 function frame(t){requestAnimationFrame(frame);if(!renderer)return;let dt=Math.min((t-last)/1000||0,.04);last=t;if(running)update(dt);renderer.render(scene,camera)}
-function update(dt){let f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),v=f.multiplyScalar(move.y).add(r.multiplyScalar(move.x));if(v.length()>1)v.normalize();player.position.addScaledVector(v,5*dt);let p=player.position;
- // 壁・施設の当たり判定。プレイヤーを障害物の外へ押し戻す
- for(const b of solids){const dx=p.x-b.x,dz=p.z-b.z,cx=Math.max(-b.hx,Math.min(dx,b.hx)),cz=Math.max(-b.hz,Math.min(dz,b.hz));const ox=dx-cx,oz=dz-cz,dist=Math.hypot(ox,oz),r=.68;if(dist<r){if(dist>1e-5){const k=(r-dist)/dist;p.x+=ox*k;p.z+=oz*k}else{const px=b.hx-Math.abs(dx),pz=b.hz-Math.abs(dz);if(px<pz)p.x=b.x+Math.sign(dx||1)*(b.hx+r);else p.z=b.z+Math.sign(dz||1)*(b.hz+r)}}}
- p.x=THREE.MathUtils.clamp(p.x,-220,220);p.z=THREE.MathUtils.clamp(p.z,-220,220);if(v.lengthSq()>.01)player.rotation.y=Math.atan2(v.x,v.z);let target=p.clone().add(new THREE.Vector3(0,1.3,0));camera.position.lerp(target.clone().add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch)*8,Math.sin(pitch)*8+2,Math.cos(yaw)*Math.cos(pitch)*8)),.13);camera.lookAt(target);npcs.forEach(n=>{n.phase+=dt*.6;n.g.position.x=n.x+Math.sin(n.phase)*1.2;n.g.position.z=n.z+Math.cos(n.phase*.7)});shots.forEach((s,i)=>{s.m.position.addScaledVector(s.d,dt*18);s.life-=dt;if(s.life<=0){scene.remove(s.m);shots.splice(i,1)}});clock+=dt*3.2;if(clock>=60){clock=0;let d=new Date();$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}let x=p.x,z=p.z,loc=Math.abs(x)<72&&Math.abs(z)<72?'城壁都市':z< -95?'星見高原':x>95?'鋼環工業都市':z>95?'蒼原村・農村地帯':x< -95?'古森・遺跡群':'城門外の街道';$('where').textContent=loc}
+function blockedAt(x,z){
+ const radius=.68;
+ if(x < -235+radius || x > 235-radius || z < -235+radius || z > 235-radius) return true;
+ for(const b of solids){
+  const nx=Math.max(b.x-b.hx,Math.min(x,b.x+b.hx));
+  const nz=Math.max(b.z-b.hz,Math.min(z,b.z+b.hz));
+  const dx=x-nx,dz=z-nz;
+  if(dx*dx+dz*dz < radius*radius) return true;
+ }
+ return false;
+}
+function movePlayer(dx,dz){
+ const p=player.position;
+ // X/Zを別々に判定し、壁沿いには滑れるようにする。押し戻し処理は行わない。
+ const nx=THREE.MathUtils.clamp(p.x+dx,-234,234);
+ if(!blockedAt(nx,p.z)) p.x=nx;
+ const nz=THREE.MathUtils.clamp(p.z+dz,-234,234);
+ if(!blockedAt(p.x,nz)) p.z=nz;
+}
+function update(dt){
+ let f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ let v=f.multiplyScalar(move.y).add(right.multiplyScalar(move.x));
+ if(v.length()>1)v.normalize();
+ movePlayer(v.x*5*dt,v.z*5*dt);
+ let p=player.position;
+ if(v.lengthSq()>.01)player.rotation.y=Math.atan2(v.x,v.z);
+ let target=p.clone().add(new THREE.Vector3(0,1.3,0));
+ const camPos=target.clone().add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch)*8,Math.sin(pitch)*8+2,Math.cos(yaw)*Math.cos(pitch)*8));
+ camera.position.lerp(camPos,1-Math.exp(-8*dt));
+ camera.lookAt(target);
+ npcs.forEach(n=>{n.phase+=dt*.6;n.g.position.x=n.x+Math.sin(n.phase)*1.2;n.g.position.z=n.z+Math.cos(n.phase*.7)});
+ shots.forEach((s,i)=>{s.m.position.addScaledVector(s.d,dt*18);s.life-=dt;if(s.life<=0){scene.remove(s.m);shots.splice(i,1)}});
+ clock+=dt*3.2;if(clock>=60){clock=0;let d=new Date();$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+ let x=p.x,z=p.z,loc=Math.abs(x)<72&&Math.abs(z)<72?'城壁都市':z< -95?'星見高原':x>95?'鋼環工業都市':z>95?'蒼原村・農村地帯':x< -95?'古森・遺跡群':'城門外の街道';$('where').textContent=loc
+}
 function say(s){$('event').textContent=s}
 $('start').onclick=()=>{name=$('name').value.trim()||'旅人';path=$('path').value;origin=$('origin').value;$('pname').textContent=name;$('profile').textContent='Lv.1・'+path+'／'+origin;init();running=true;$('modal').style.display='none';say(name+'として、学園都市での生活が始まった。')};
 $('menu').onclick=()=>{running=false;$('modal').style.display='flex';$('sheet').innerHTML='<h1>システムメニュー</h1><p>主人公：'+name+'<br>方針：'+path+'<br>出身：'+origin+'</p><button class="primary" id="back">ゲームに戻る</button>'; $('back').onclick=()=>{$('modal').style.display='none';running=true}};
 $('map').onclick=()=>{running=false;$('mapview').style.display='flex'};$('closemap').onclick=()=>{$('mapview').style.display='none';running=true};
 $('attack').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<3.5);say(n?n.label+'に接近して牽制した。':'空を切った。対象に近づこう。')};
 $('magic').onclick=()=>{if(!running||mp<8)return;mp-=8;$('mp').textContent=mp;let d=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),m=new THREE.Mesh(new THREE.SphereGeometry(.22,10,8),new THREE.MeshBasicMaterial({color:0x6feaff}));m.position.copy(player.position).add(new THREE.Vector3(0,1.4,0)).addScaledVector(d,1);scene.add(m);shots.push({m,d,life:1.3});say('魔力を込めた光弾を放った。')};
-$('dodge').onclick=()=>{if(running)player.position.add(new THREE.Vector3(-Math.sin(yaw)*2.5,0,-Math.cos(yaw)*2.5))};
+$('dodge').onclick=()=>{if(running)movePlayer(-Math.sin(yaw)*2.5,-Math.cos(yaw)*2.5)};
 $('talk').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<4.5);say(n?n.label+'：「この街は学園区だけじゃない。郊外にも多くの秘密がある」':'近くに調べられる人物はいない。')};
 const zone=$('stick'),knob=$('knob');zone.addEventListener('pointerdown',e=>{stick=true;zone.setPointerCapture(e.pointerId);let b=zone.getBoundingClientRect();center={x:b.left+b.width/2,y:b.top+b.height/2};stickMove(e)});zone.addEventListener('pointermove',e=>{if(stick)stickMove(e)});function stickMove(e){let dx=e.clientX-center.x,dy=e.clientY-center.y,l=Math.hypot(dx,dy),max=43;if(l>max){dx=dx/l*max;dy=dy/l*max}knob.style.left=(41+dx)+'px';knob.style.top=(41+dy)+'px';move={x:dx/max,y:-dy/max}}function end(){stick=false;move={x:0,y:0};knob.style.left='40px';knob.style.top='40px'}zone.addEventListener('pointerup',end);zone.addEventListener('pointercancel',end);document.addEventListener('contextmenu',e=>e.preventDefault());
 })();
