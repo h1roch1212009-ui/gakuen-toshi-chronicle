@@ -20,12 +20,18 @@
 <div id="modal"><div id="sheet" class="panel"><h1>学園都市クロニクル</h1><small>セミオープンワールドRPG / Prototype 0.2</small><h2>主人公を作成</h2><label>名前<input id="name" maxlength="16" value="アキラ"></label><label>出身<select id="origin"><option>中央市街</option><option>学園区</option><option>工業区</option><option>郊外</option><option>不明</option></select></label><label>初期方針<select id="path"><option>自由人</option><option>魔法研究</option><option>武術修行</option><option>技術開発</option><option>戦術研究</option></select></label><button class="primary" id="start">この人物で都市へ</button><p><small>操作：左スティックで移動、画面ドラッグで視点変更。右下のボタンで行動。</small></p></div></div>
 <div id="mapview"><div id="mapcard" class="panel"><div style="display:flex;justify-content:space-between"><h2>広域マップ</h2><button class="secondary" id="closemap">閉じる</button></div><svg viewBox="0 0 640 500" role="img" aria-label="城壁都市と周辺地域"><rect width="640" height="500" fill="#294b3d"/><path d="M0 0H640V100H0Z" fill="#607d65"/><text x="320" y="45" text-anchor="middle" fill="white">北部・星見高原</text><path d="M0 390H640V500H0Z" fill="#71875a"/><text x="320" y="465" text-anchor="middle" fill="white">南部・蒼原の農村地帯</text><path d="M0 120H130V370H0Z" fill="#315e3d"/><text x="65" y="150" text-anchor="middle" fill="white">古森</text><path d="M500 120H640V370H500Z" fill="#666e6b"/><text x="570" y="150" text-anchor="middle" fill="white">鋼環工業都市</text><path d="M320 185V70M420 260H570M320 335V430M220 260H70" stroke="#c9b78b" stroke-width="9"/><rect x="215" y="160" width="210" height="200" fill="#87918f" stroke="#d2c7a7" stroke-width="9"/><path d="M320 165V355M220 260H420" stroke="#4d5661" stroke-width="12"/><text x="320" y="245" text-anchor="middle" fill="#152435" font-size="22" font-weight="bold">城壁都市</text><text x="320" y="275" text-anchor="middle" fill="#263849">学園区・行政区・商業区</text><text x="320" y="298" text-anchor="middle" fill="#263849">工業区・居住区</text><text x="530" y="90" text-anchor="middle" fill="#ffc1ad">灰燼禁域</text><text x="100" y="430" text-anchor="middle" fill="#ffc1ad">旧戦場跡</text></svg><small>城壁内の複数区画から、四つの門を通じて周辺地域へ。</small></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pathfinding@0.4.18/visual/lib/pathfinding-browser.min.js"></script>
 <script>
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let scene,camera,renderer,player,clock=0,yaw=0,pitch=.35,running=false,move={x:0,y:0},look=null,stick=false,center={x:0,y:0},npcs=[],shots=[],solids=[],mp=50,hp=100,name='旅人',path='自由人',origin='中央市街',last=0;
+const $=id=>document.getElementById(id);let scene,camera,renderer,player,clock=0,yaw=0,pitch=.35,running=false,move={x:0,y:0},look=null,stick=false,center={x:0,y:0},npcs=[],shots=[],solids=[],mixers=[],rapierWorld=null,mp=50,hp=100,name='旅人',path='自由人',origin='中央市街',last=0;
 function mat(c){return new THREE.MeshStandardMaterial({color:c,roughness:.85})}
 function box(x,y,z,sx,sy,sz,c){let m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(c));m.position.set(x,y,z);scene.add(m);return m}
-function solidBox(x,y,z,sx,sy,sz,c){let m=box(x,y,z,sx,sy,sz,c);solids.push({x,z,hx:sx/2,hz:sz/2});return m}
+function solidBox(x,y,z,sx,sy,sz,c){let m=box(x,y,z,sx,sy,sz,c);solids.push({x,y,z,hx:sx/2,hy:sy/2,hz:sz/2});return m}
+function loadGLB(url,onReady){if(!THREE.GLTFLoader){say('3Dモデルローダーを読み込めませんでした。');return}const loader=new THREE.GLTFLoader();loader.load(url,gltf=>{scene.add(gltf.scene);if(gltf.animations&&gltf.animations.length){const mixer=new THREE.AnimationMixer(gltf.scene);gltf.animations.forEach(clip=>mixer.clipAction(clip).play());mixers.push(mixer)}if(onReady)onReady(gltf)},undefined,error=>{console.error('GLB load failed:',error);say('3Dモデルの読み込みに失敗しました。')})}
+function setupRapier(){if(!window.RAPIER||!scene||rapierWorld)return;try{const R=window.RAPIER;rapierWorld=new R.World({x:0,y:-9.81,z:0});rapierWorld.createCollider(R.ColliderDesc.cuboid(250,.25,250).setTranslation(0,-.25,0));solids.forEach(b=>rapierWorld.createCollider(R.ColliderDesc.cuboid(b.hx,b.hy,b.hz).setTranslation(b.x,b.y,b.z)));window.gamePhysics={world:rapierWorld,ready:true,staticColliderCount:solids.length};say('物理エンジンの準備ができました。')}catch(e){console.error('Rapier setup failed:',e);window.gamePhysics={ready:false,error:String(e)}}}
+window.addEventListener('rapier-ready',setupRapier);
+window.GakuenAssets={loadGLB,findPath:null};
 function buildFacility(x,z,h,c){
  const t=.8,w=9,d=9,door=3;
  solidBox(x,h/2,z-d/2,w,h,t,c);
@@ -47,6 +53,7 @@ for(const a of [-1,1]){
 for(let x=-55;x<=55;x+=22)for(let z=-55;z<=55;z+=22){if(Math.abs(x)<18&&Math.abs(z)<18)continue;let h=5+Math.random()*9;buildFacility(x,z,h,[0x9a8875,0x73879a,0x8e9a83][Math.floor(Math.random()*3)])}
 for(let i=0;i<28;i++){let a=i/28*Math.PI*2,r=120+Math.random()*65;let h=12+Math.random()*20;let m=new THREE.Mesh(new THREE.ConeGeometry(8+Math.random()*9,h,5),mat(0x526b58));m.position.set(Math.cos(a)*r,h/2,Math.sin(a)*r);scene.add(m)}
 player=new THREE.Group();let torso=new THREE.Mesh(new THREE.SphereGeometry(.5,10,8),mat(0x244b79));torso.scale.y=1.45;torso.position.y=1;player.add(torso);let head=new THREE.Mesh(new THREE.SphereGeometry(.27,10,8),mat(0xffd8bd));head.position.y=1.8;player.add(head);scene.add(player);
+setupRapier();
 person(6,-5,0x9b5c69,'ミナト');person(-8,5,0x5c8d75,'ユイ');person(24,-5,0xb08c55,'警備員');person(-25,18,0x8d77aa,'技術者');person(0,-145,0x6e91a7,'星見高原の案内人');person(145,0,0x8a9a82,'工業都市の技師');person(0,145,0xb18c5f,'蒼原村の住人');person(-145,0,0x587e5d,'古森の調査員');
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientX<innerWidth*.38&&e.clientY>innerHeight*.55)return;look={x:e.clientX,y:e.clientY,id:e.pointerId}});renderer.domElement.addEventListener('pointermove',e=>{if(look&&look.id===e.pointerId){yaw-=(e.clientX-look.x)*.004;pitch=Math.max(.08,Math.min(.8,pitch+(e.clientY-look.y)*.003));look.x=e.clientX;look.y=e.clientY}});window.addEventListener('pointerup',()=>look=null);window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});requestAnimationFrame(frame)}
 function frame(t){requestAnimationFrame(frame);if(!renderer)return;let dt=Math.min((t-last)/1000||0,.04);last=t;if(running)update(dt);renderer.render(scene,camera)}
@@ -70,6 +77,7 @@ function movePlayer(dx,dz){
  if(!blockedAt(p.x,nz)) p.z=nz;
 }
 function update(dt){
+ mixers.forEach(m=>m.update(dt));
  let f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
  let v=f.multiplyScalar(move.y).add(right.multiplyScalar(move.x));
  if(v.length()>1)v.normalize();
@@ -85,6 +93,8 @@ function update(dt){
  clock+=dt*3.2;if(clock>=60){clock=0;let d=new Date();$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
  let x=p.x,z=p.z,loc=Math.abs(x)<72&&Math.abs(z)<72?'城壁都市':z< -95?'星見高原':x>95?'鋼環工業都市':z>95?'蒼原村・農村地帯':x< -95?'古森・遺跡群':'城門外の街道';$('where').textContent=loc
 }
+function findNpcPath(startX,startZ,endX,endZ){if(!window.PF)return[];const cell=2.5,size=185,offset=230,grid=new PF.Grid(size,size);solids.forEach(b=>{const x0=Math.max(0,Math.floor((b.x-b.hx+offset)/cell)),x1=Math.min(size-1,Math.ceil((b.x+b.hx+offset)/cell)),z0=Math.max(0,Math.floor((b.z-b.hz+offset)/cell)),z1=Math.min(size-1,Math.ceil((b.z+b.hz+offset)/cell));for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)grid.setWalkableAt(x,z,false)});const toCell=v=>Math.max(0,Math.min(size-1,Math.round((v+offset)/cell)));const finder=new PF.AStarFinder({allowDiagonal:true,dontCrossCorners:true});return finder.findPath(toCell(startX),toCell(startZ),toCell(endX),toCell(endZ),grid).map(p=>({x:p[0]*cell-offset,z:p[1]*cell-offset}))}
+window.GakuenAssets.findPath=findNpcPath;
 function say(s){$('event').textContent=s}
 $('start').onclick=()=>{name=$('name').value.trim()||'旅人';path=$('path').value;origin=$('origin').value;$('pname').textContent=name;$('profile').textContent='Lv.1・'+path+'／'+origin;init();running=true;$('modal').style.display='none';say(name+'として、学園都市での生活が始まった。')};
 $('menu').onclick=()=>{running=false;$('modal').style.display='flex';$('sheet').innerHTML='<h1>システムメニュー</h1><p>主人公：'+name+'<br>方針：'+path+'<br>出身：'+origin+'</p><button class="primary" id="back">ゲームに戻る</button>'; $('back').onclick=()=>{$('modal').style.display='none';running=true}};
@@ -95,4 +105,9 @@ $('dodge').onclick=()=>{if(running)movePlayer(-Math.sin(yaw)*2.5,-Math.cos(yaw)*
 $('talk').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<4.5);say(n?n.label+'：「この街は学園区だけじゃない。郊外にも多くの秘密がある」':'近くに調べられる人物はいない。')};
 const zone=$('stick'),knob=$('knob');zone.addEventListener('pointerdown',e=>{stick=true;zone.setPointerCapture(e.pointerId);let b=zone.getBoundingClientRect();center={x:b.left+b.width/2,y:b.top+b.height/2};stickMove(e)});zone.addEventListener('pointermove',e=>{if(stick)stickMove(e)});function stickMove(e){let dx=e.clientX-center.x,dy=e.clientY-center.y,l=Math.hypot(dx,dy),max=43;if(l>max){dx=dx/l*max;dy=dy/l*max}knob.style.left=(41+dx)+'px';knob.style.top=(41+dy)+'px';move={x:dx/max,y:-dy/max}}function end(){stick=false;move={x:0,y:0};knob.style.left='40px';knob.style.top='40px'}zone.addEventListener('pointerup',end);zone.addEventListener('pointercancel',end);document.addEventListener('contextmenu',e=>e.preventDefault());
 })();
+</script>
+<script type="module">
+import RAPIER from "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs";
+try { await RAPIER.init(); window.RAPIER = RAPIER; window.dispatchEvent(new Event("rapier-ready")); }
+catch (error) { console.error("Rapier initialization failed:", error); window.gamePhysics = { ready:false, error:String(error) }; }
 </script></body></html>
