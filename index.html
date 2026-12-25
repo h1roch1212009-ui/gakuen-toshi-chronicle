@@ -24,7 +24,7 @@
 <script src="https://cdn.jsdelivr.net/npm/pathfinding@0.4.18/visual/lib/pathfinding-browser.min.js"></script>
 <script>
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let scene,camera,renderer,player,clock=0,yaw=0,pitch=.35,running=false,move={x:0,y:0},look=null,stick=false,center={x:0,y:0},npcs=[],shots=[],solids=[],mixers=[],rapierWorld=null,mp=50,hp=100,name='旅人',path='自由人',origin='中央市街',last=0;
+const $=id=>document.getElementById(id);let scene,camera,renderer,player,clock=0,yaw=0,pitch=.35,running=false,move={x:0,y:0},look=null,stick=false,center={x:0,y:0},npcs=[],shots=[],solids=[],mixers=[],rapierWorld=null,mp=50,hp=100,name='旅人',path='自由人',origin='中央市街',last=0,npcDbPromise=null;
 function mat(c){return new THREE.MeshStandardMaterial({color:c,roughness:.85})}
 function box(x,y,z,sx,sy,sz,c){let m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(c));m.position.set(x,y,z);scene.add(m);return m}
 function solidBox(x,y,z,sx,sy,sz,c){let m=box(x,y,z,sx,sy,sz,c);solids.push({x,y,z,hx:sx/2,hy:sy/2,hz:sz/2});return m}
@@ -42,7 +42,53 @@ function buildFacility(x,z,h,c){
  box(x,h-.25,z+d/2-t/2,door,.5,t,c);
  box(x,h+.15,z,9,.5,9,0x4b5968);
 }
-function person(x,z,c,label){let g=new THREE.Group();let body=new THREE.Mesh(new THREE.SphereGeometry(.48,10,8),mat(c));body.scale.y=1.45;body.position.y=.9;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.25,10,8),mat(0xffd8bd));head.position.y=1.65;g.add(head);g.position.set(x,0,z);scene.add(g);npcs.push({g,x,z,label,phase:Math.random()*6})}
+const NPC_PROFILES={
+'ミナト':{role:'学園生',traits:['好奇心旺盛','社交的'],values:['友情','新しい発見'],goal:'学園区の友人と情報交換する',speech:'明るく率直'},
+'ユイ':{role:'学園生',traits:['慎重','思いやりがある'],values:['調和','約束'],goal:'落ち着ける場所で読書する',speech:'穏やかで丁寧'},
+'警備員':{role:'都市警備',traits:['規律正しい','責任感が強い'],values:['安全','秩序'],goal:'担当区域の安全を確認する',speech:'簡潔で公的'},
+'技術者':{role:'技術者',traits:['分析的','探究心が強い'],values:['知識','技術の進歩'],goal:'工房で研究を進める',speech:'専門的で少し早口'},
+'星見高原の案内人':{role:'案内人',traits:['忍耐強い','観察力がある'],values:['自然','安全'],goal:'高原の道と天候を確認する',speech:'落ち着いて説明する'},
+'工業都市の技師':{role:'技師',traits:['実務的','合理的'],values:['技術','責任'],goal:'設備の点検を行う',speech:'実務的で率直'},
+'蒼原村の住人':{role:'村人',traits:['親切','用心深い'],values:['地域の暮らし','助け合い'],goal:'村の用事を済ませる',speech:'親しみやすい'},
+'古森の調査員':{role:'調査員',traits:['慎重','知的好奇心が強い'],values:['真実','安全'],goal:'古森の調査記録を集める',speech:'観察内容を丁寧に話す'}
+};
+function makeNpcMind(label){
+ const p=NPC_PROFILES[label]||{role:'市民',traits:['自分の考えを持つ'],values:['日々の暮らし'],goal:'今日の用事を進める',speech:'自然体'};
+ return {personality:{role:p.role,traits:p.traits,values:p.values,speechStyle:p.speech},needs:{social:50,rest:65,curiosity:55,duty:50},goals:{current:p.goal,priority:50},relationships:{player:{trust:0,affinity:0,respect:0}},memories:[],lastInteractionAt:null};
+}
+function openNpcDB(){
+ if(npcDbPromise)return npcDbPromise;
+ npcDbPromise=new Promise(resolve=>{
+  if(!('indexedDB' in window)){resolve(null);return}
+  const req=indexedDB.open('GakuenToshiChronicle',1);
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('npcStates'))db.createObjectStore('npcStates',{keyPath:'id'})};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>resolve(null);
+ });
+ return npcDbPromise;
+}
+async function loadNpcState(npc){
+ const db=await openNpcDB();let saved=null;
+ if(db)saved=await new Promise(resolve=>{const tx=db.transaction('npcStates','readonly'),r=tx.objectStore('npcStates').get(npc.id);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>resolve(null)});
+ if(!saved){try{saved=JSON.parse(localStorage.getItem('npc:'+npc.id)||'null')}catch(e){saved=null}}
+ if(saved&&saved.mind){npc.mind={...npc.mind,...saved.mind,personality:npc.mind.personality,needs:{...npc.mind.needs,...(saved.mind.needs||{})},goals:{...npc.mind.goals,...(saved.mind.goals||{})},relationships:{...npc.mind.relationships,...(saved.mind.relationships||{})},memories:Array.isArray(saved.mind.memories)?saved.mind.memories.slice(-40):[]};npc.x=Number.isFinite(saved.x)?saved.x:npc.x;npc.z=Number.isFinite(saved.z)?saved.z:npc.z;npc.g.position.set(npc.x,0,npc.z)}
+}
+async function saveNpcState(npc){
+ const data={id:npc.id,x:npc.x,z:npc.z,mind:npc.mind,updatedAt:Date.now()};
+ const db=await openNpcDB();
+ if(db)await new Promise(resolve=>{const tx=db.transaction('npcStates','readwrite');tx.objectStore('npcStates').put(data);tx.oncomplete=resolve;tx.onerror=resolve});
+ else try{localStorage.setItem('npc:'+npc.id,JSON.stringify(data))}catch(e){console.warn('NPC save unavailable',e)}
+}
+function rememberNpc(npc,summary,kind='interaction'){
+ npc.mind.memories.push({id:'mem-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),at:Date.now(),kind,summary,importance:kind==='promise'?5:2});
+ npc.mind.memories=npc.mind.memories.slice(-40);npc.mind.lastInteractionAt=Date.now();
+}
+function person(x,z,c,label){
+ let g=new THREE.Group();let body=new THREE.Mesh(new THREE.SphereGeometry(.48,10,8),mat(c));body.scale.y=1.45;body.position.y=.9;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.25,10,8),mat(0xffd8bd));head.position.y=1.65;g.add(head);g.position.set(x,0,z);scene.add(g);
+ const id='npc-'+label.normalize('NFKC').replace(/[^a-zA-Z0-9ぁ-んァ-ヶ一-龠ー]/g,'-');
+ const npc={id,g,x,z,label,phase:Math.random()*6,mind:makeNpcMind(label)};
+ npcs.push(npc);loadNpcState(npc);
+}
+window.GakuenNPC={list:()=>npcs.map(n=>({id:n.id,name:n.label,personality:n.mind.personality,goals:n.mind.goals,relationships:n.mind.relationships,memoryCount:n.mind.memories.length})),get:id=>{const n=npcs.find(v=>v.id===id);return n?JSON.parse(JSON.stringify({id:n.id,name:n.label,mind:n.mind})):null},saveAll:()=>Promise.all(npcs.map(saveNpcState))};
 function init(){scene=new THREE.Scene();scene.background=new THREE.Color(0x9ab7c8);scene.fog=new THREE.Fog(0x9ab7c8,95,260);camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.35));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;$('game').appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xe4f4ff,0x58604a,2));let sun=new THREE.DirectionalLight(0xffe2b5,1.3);sun.position.set(40,80,20);scene.add(sun);
 box(0,-.3,0,500,.5,500,0x536b50);// 城壁は東西南北それぞれ中央に門を残して分割
 for(const a of [-1,1]){
@@ -102,7 +148,14 @@ $('map').onclick=()=>{running=false;$('mapview').style.display='flex'};$('closem
 $('attack').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<3.5);say(n?n.label+'に接近して牽制した。':'空を切った。対象に近づこう。')};
 $('magic').onclick=()=>{if(!running||mp<8)return;mp-=8;$('mp').textContent=mp;let d=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),m=new THREE.Mesh(new THREE.SphereGeometry(.22,10,8),new THREE.MeshBasicMaterial({color:0x6feaff}));m.position.copy(player.position).add(new THREE.Vector3(0,1.4,0)).addScaledVector(d,1);scene.add(m);shots.push({m,d,life:1.3});say('魔力を込めた光弾を放った。')};
 $('dodge').onclick=()=>{if(running)movePlayer(-Math.sin(yaw)*2.5,-Math.cos(yaw)*2.5)};
-$('talk').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<4.5);say(n?n.label+'：「この街は学園区だけじゃない。郊外にも多くの秘密がある」':'近くに調べられる人物はいない。')};
+$('talk').onclick=()=>{if(!running)return;let n=npcs.find(n=>n.g.position.distanceTo(player.position)<4.5);if(!n){say('近くに話せる人物はいない。');return}
+ const rel=n.mind.relationships.player,known=n.mind.memories.length>0;rel.trust=Math.min(100,rel.trust+2);rel.affinity=Math.min(100,rel.affinity+1);
+ n.mind.needs.social=Math.min(100,n.mind.needs.social+8);
+ let greeting=known?(rel.trust>=20?'また会えたね。前に話したこと、覚えているよ。':'この前も会ったね。今日はどうしたの？'):'初めまして。私は'+n.label+'。'+n.mind.personality.role+'をしているよ。';
+ let extra=n.mind.personality.traits[0]+'ところがあって、今は「'+n.mind.goals.current+'」ことに取り組んでいるんだ。';
+ rememberNpc(n,'プレイヤー '+name+' と会話した。信頼 '+rel.trust+'。会話時の目標: '+n.mind.goals.current);
+ saveNpcState(n);say(n.label+'：「'+greeting+' '+extra+'」');
+};
 const zone=$('stick'),knob=$('knob');zone.addEventListener('pointerdown',e=>{stick=true;zone.setPointerCapture(e.pointerId);let b=zone.getBoundingClientRect();center={x:b.left+b.width/2,y:b.top+b.height/2};stickMove(e)});zone.addEventListener('pointermove',e=>{if(stick)stickMove(e)});function stickMove(e){let dx=e.clientX-center.x,dy=e.clientY-center.y,l=Math.hypot(dx,dy),max=43;if(l>max){dx=dx/l*max;dy=dy/l*max}knob.style.left=(41+dx)+'px';knob.style.top=(41+dy)+'px';move={x:dx/max,y:-dy/max}}function end(){stick=false;move={x:0,y:0};knob.style.left='40px';knob.style.top='40px'}zone.addEventListener('pointerup',end);zone.addEventListener('pointercancel',end);document.addEventListener('contextmenu',e=>e.preventDefault());
 })();
 </script>
