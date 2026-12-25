@@ -29,8 +29,8 @@ function solidBox(x,y,z,sx,sy,sz,c){let m=box(x,y,z,sx,sy,sz,c);solids.push({x,z
 function buildFacility(x,z,h,c){
  const t=.8,w=9,d=9,door=3;
  solidBox(x,h/2,z-d/2,w,h,t,c);
- solidBox(x-w/2+t/2,h/2,z,w-t,h,t,c);
- solidBox(x+w/2-t/2,h/2,z,w-t,h,t,c);
+ solidBox(x-w/2+t/2,h/2,z,t,h,d-t,c);
+ solidBox(x+w/2-t/2,h/2,z,t,h,d-t,c);
  solidBox(x-door/2-(w-door)/4,h/2,z+d/2-t/2,(w-door)/2,h,t,c);
  solidBox(x+door/2+(w-door)/4,h/2,z+d/2-t/2,(w-door)/2,h,t,c);
  box(x,h-.25,z+d/2-t/2,door,.5,t,c);
